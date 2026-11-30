@@ -2405,8 +2405,6 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
             sink->soc.inBuffers[buffIndex].buf.length= maxSize;
          }
          
-	 uint8_t *data = sink->soc.inBuffers[buffIndex].start;
-         int size = sink->soc.inBuffers[buffIndex].buf->m.planes[0].bytesused;
 
          if ( gst_debug_category_get_threshold( gst_westeros_sink_debug ) >= GST_LEVEL_MEMDUMP )
          {
