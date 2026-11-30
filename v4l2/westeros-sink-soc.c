@@ -2404,21 +2404,7 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
             sink->soc.inBuffers[buffIndex].buf.m.fd= gst_dmabuf_memory_get_fd(mem);
             sink->soc.inBuffers[buffIndex].buf.length= maxSize;
          }
-         
-
-         if ( gst_debug_category_get_threshold( gst_westeros_sink_debug ) >= GST_LEVEL_MEMDUMP )
-         {
-            GstMapInfo map;
-            if ( gst_buffer_map( buffer, &map, GST_MAP_READ ) )
-            {
-               GST_MEMDUMP( "input GstBuffer", map.data, MIN(map.size, 256) );
-               gst_buffer_unmap( buffer, &map );
-            }
-            else
-            {
-               GST_LOG("Failed to map input GstBuffer for diagnostic dump");
-            }
-         }
+        
 	 rc= IOCTL( sink->soc.v4l2Fd, VIDIOC_QBUF, &sink->soc.inBuffers[buffIndex].buf );
          if ( rc < 0 )
          {
@@ -2504,6 +2490,8 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
 
                memcpy( start, &inData[offset], copylen );
 
+		      GST_MEMDUMP("V4L2 Input Buffer", sink->soc.inBuffers[buffIndex].start, MIN(copylen + headerlen, 256));
+				GST_ERROR("Copied the memdump data to decoder");
                offset += copylen;
                avail -= copylen;
 
