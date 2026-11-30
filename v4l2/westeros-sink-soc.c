@@ -2489,8 +2489,12 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
                }
 
                memcpy( start, &inData[offset], copylen );
+			   FILE *fp = fopen("/tmp/input.es", "ab");
 
-		      GST_MEMDUMP("V4L2 Input Buffer", (const guint8*)&inData[offset], MIN(copylen + headerlen, 256));
+			    fwrite(&inData[offset], 1, copylen, fp);
+
+				fclose(fp);
+		     // GST_MEMDUMP("V4L2 Input Buffer", (const guint8*)&inData[offset], MIN(copylen + headerlen, 256));
 				GST_ERROR("Copied the memdump data to decoder");
                offset += copylen;
                avail -= copylen;
