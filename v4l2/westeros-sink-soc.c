@@ -2404,7 +2404,29 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
             sink->soc.inBuffers[buffIndex].buf.m.fd= gst_dmabuf_memory_get_fd(mem);
             sink->soc.inBuffers[buffIndex].buf.length= maxSize;
          }
-         rc= IOCTL( sink->soc.v4l2Fd, VIDIOC_QBUF, &sink->soc.inBuffers[buffIndex].buf );
+         
+	 uint8_t *data = sink->soc.inBuffers[buffIndex].start;
+         int size = sink->soc.inBuffers[buffIndex].buf->m.planes[0].bytesused;
+
+	GstMapInfo map;
+
+	GST_ERROR("maping the buffer to map");
+	 if (gst_buffer_map(buffer, &map, GST_MAP_READ))
+	{
+	    guint dumpSize = MIN(map.size, 256);
+
+	    for (guint i = 0; i < dumpSize; i++)
+	    {
+	        GST_ERROR("%02X ", map.data[i]);
+	    }
+
+	    gst_buffer_unmap(buffer, &map);
+	}
+	else
+	{
+	    GST_WARNING("Failed to map input GstBuffer");
+	}
+	 rc= IOCTL( sink->soc.v4l2Fd, VIDIOC_QBUF, &sink->soc.inBuffers[buffIndex].buf );
          if ( rc < 0 )
          {
             GST_ERROR("gst_westeros_sink_soc_render: queuing input buffer failed: rc %d errno %d", rc, errno );
@@ -2414,15 +2436,6 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
          ++sink->soc.inQueuedCount;
          sink->soc.inBuffers[buffIndex].queued= true;
          sink->soc.inBuffers[buffIndex].gstbuf= gst_buffer_ref(buffer);
-	 uint8_t *data = sink->soc.inBuffers[buffIndex].start;
-         int size = sink->soc.inBuffers[buffIndex].buf->m.planes[0].bytesused;
-
-         GST_ERROR("Buffer[%d] data: ", buffIndex);
-
-         for (int i = 0; i < MIN(size, 32); i++)
-         {
-             GST_ERROR("%02X ", data[i]);
-         }
          UNLOCK(sink);
          avProgLog( GST_BUFFER_PTS(buffer), sink->resAssignedId, "StoD", wstInFullness(sink));
       }
