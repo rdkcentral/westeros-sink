@@ -2408,24 +2408,19 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
 	 uint8_t *data = sink->soc.inBuffers[buffIndex].start;
          int size = sink->soc.inBuffers[buffIndex].buf->m.planes[0].bytesused;
 
-	GstMapInfo map;
-
-	GST_ERROR("maping the buffer to map");
-	 if (gst_buffer_map(buffer, &map, GST_MAP_READ))
-	{
-	    guint dumpSize = MIN(map.size, 256);
-
-	    for (guint i = 0; i < dumpSize; i++)
-	    {
-	        GST_ERROR("%02X ", map.data[i]);
-	    }
-
-	    gst_buffer_unmap(buffer, &map);
-	}
-	else
-	{
-	    GST_WARNING("Failed to map input GstBuffer");
-	}
+         if ( gst_debug_category_get_threshold( gst_westeros_sink_debug ) >= GST_LEVEL_MEMDUMP )
+         {
+            GstMapInfo map;
+            if ( gst_buffer_map( buffer, &map, GST_MAP_READ ) )
+            {
+               GST_MEMDUMP( "input GstBuffer", map.data, MIN(map.size, 256) );
+               gst_buffer_unmap( buffer, &map );
+            }
+            else
+            {
+               GST_LOG("Failed to map input GstBuffer for diagnostic dump");
+            }
+         }
 	 rc= IOCTL( sink->soc.v4l2Fd, VIDIOC_QBUF, &sink->soc.inBuffers[buffIndex].buf );
          if ( rc < 0 )
          {
