@@ -898,6 +898,8 @@ gboolean gst_westeros_sink_soc_init( GstWesterosSink *sink )
    sink->soc.metricStatsUnavailable= FALSE;
    const char *mockMetricsEnv= getenv("WESTEROS_SINK_MOCK_METRICS");
    sink->soc.mockMetrics= !(mockMetricsEnv && mockMetricsEnv[0] == '0');
+   GST_INFO_OBJECT(sink, "WESTEROS_SINK_MOCK_METRICS=%s: mock metrics %s",
+                   mockMetricsEnv ? mockMetricsEnv : "(unset)", sink->soc.mockMetrics ? "enabled" : "disabled");
    resetMetricEpisodes( sink );
    sink->soc.sb= 0;
    sink->soc.activeBuffers= 0;
