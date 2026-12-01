@@ -7466,8 +7466,9 @@ capture_start:
          }
 
 	    ++sink->soc.frameDecodeCount;
-		sink->soc.decoderResetNeeded = false;
-
+	    pthread_mutex_lock(&sink->soc.reset_lock);
+		sink->soc.decoderResetNeeded=false;
+		pthread_mutex_unlock(&sink->soc.reset_lock);
          {
             gint64 currFramePTS= 0;
             bool gfxFrame= false;
