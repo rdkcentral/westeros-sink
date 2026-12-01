@@ -7466,6 +7466,7 @@ capture_start:
          }
 
 	    ++sink->soc.frameDecodeCount;
+		sink->soc.decoderResetNeeded = false;
 
          {
             gint64 currFramePTS= 0;
