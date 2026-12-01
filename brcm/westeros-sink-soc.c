@@ -1966,6 +1966,7 @@ gboolean gst_westeros_sink_soc_start_video( GstWesterosSink *sink )
    if ( sink->soc.capsFrameRate == (NEXUS_VideoFrameRate)-1 )
    {
       GST_DEBUG_OBJECT(sink, "gst_westeros_sink_soc_start_video: capsFrameRate not yet set");
+      sink->startAfterCaps= TRUE;
       goto exit;
    }
 
