@@ -7068,7 +7068,6 @@ static gpointer wstVideoOutputThread(gpointer data)
    int32_t bufferType;
    bool wasPaused= false;
    bool havePriEvent;
-   static int tempDecodeCount=0;
 
    GST_DEBUG("wstVideoOutputThread: enter");
 
@@ -7422,12 +7421,6 @@ capture_start:
                      MAX_DECODER_RETRIES);
 				postDecodeError( sink, "no output from decoder" );
 				sink->soc.decoderResetNeeded = true;
-				sink->soc.frameDecodeCount=tempDecodeCount;
-				if(sink->soc.frameDecodeCount >= 1){
-					GST_ERROR("received some decoded frames so not retrying");
-					sink->soc.decoderRetryCount = 3;
-				}
-                GST_ERROR("Decode count has been updated here:%d", sink->soc.frameDecodeCount);
 				pthread_mutex_unlock(&sink->soc.reset_lock);
 				GST_ERROR("Going to et new video decode start time\n");
 		    }
@@ -7472,9 +7465,7 @@ capture_start:
             continue;
          }
 
-		  ++tempDecodeCount;
-          if(sink->soc.frameDecodeCount > 1) 
-			  ++sink->soc.frameDecodeCount;
+	    ++sink->soc.frameDecodeCount;
 
          {
             gint64 currFramePTS= 0;
