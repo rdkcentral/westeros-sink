@@ -155,7 +155,6 @@ enum
 #define METRIC_MOCK_FRAME_REPEAT_INTERVAL 80
 #define METRIC_MOCK_UNDERFLOW_INTERVAL 135
 #define METRIC_MOCK_EPISODE_FRAMES 10
-#define METRIC_UNDERFLOW_POLL_INTERVAL 135
 #define METRIC_UNDERFLOW_HOLD_NS (1000ULL*1000000ULL)
 
 enum
@@ -3152,7 +3151,7 @@ static void updateVideoStatus( GstWesterosSink *sink )
    eosDetected= sink->eosDetected;
    videoPlaying= sink->soc.videoPlaying;
    flushStarted= sink->flushStarted;
-   if ( ++sink->soc.metricUnderflowPollCount >= METRIC_UNDERFLOW_POLL_INTERVAL )
+   if ( !sink->soc.mockMetrics && ++sink->soc.metricUnderflowPollCount >= METRIC_MOCK_UNDERFLOW_INTERVAL )
    {
       sink->soc.metricUnderflowPollCount= 0;
       sink->soc.metricUnderflowPollDue= TRUE;
