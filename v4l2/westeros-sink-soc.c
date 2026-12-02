@@ -7462,21 +7462,7 @@ capture_start:
          }
 
 	    ++sink->soc.frameDecodeCount;
-         while ( pthread_mutex_trylock(&sink->soc.reset_lock) != 0 )
-         {
-            if ( sink->soc.quitVideoOutputThread )
-            {
-               goto exit;
-            }
-            usleep( 1000 );
-         }
-         if ( sink->soc.quitVideoOutputThread )
-         {
-            pthread_mutex_unlock(&sink->soc.reset_lock);
-            goto exit;
-         }
-		sink->soc.decoderResetNeeded=false;
-		pthread_mutex_unlock(&sink->soc.reset_lock);
+        
          {
             gint64 currFramePTS= 0;
             bool gfxFrame= false;
