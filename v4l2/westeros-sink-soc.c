@@ -7299,9 +7299,6 @@ capture_start:
 
             if ( pfd.revents & (POLLIN|POLLRDNORM) )
             {
-			    GST_ERROR("wstVideoOutputThread: gong to call capture_ready --> sink->soc.frameInCount value: %d but sleep of 0.5 secs is calling", sink->soc.frameInCount);
-				//usleep(500000);
-				GST_ERROR("wstVideoOutputThread:not calling ************** 0.5s sleep is called before capture_ready--> sink->soc.frameInCount:%d", sink->soc.frameInCount);
                goto capture_ready;
             }
          }
@@ -7315,7 +7312,6 @@ capture_start:
          wstUpdateAVSyncCtx( sink, sink->soc.avsctx );
          #endif
          wstProcessMessagesVideoClientConnection( sink->soc.conn );
-		GST_ERROR("sink->soc.frameDecodeCount:%d",sink->soc.frameDecodeCount);
          if ( sink->windowChange )
          {
             sink->windowChange= false;
