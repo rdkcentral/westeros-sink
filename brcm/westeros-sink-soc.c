@@ -2075,6 +2075,7 @@ gboolean gst_westeros_sink_soc_start_video( GstWesterosSink *sink )
 
 
    sink->videoStarted= TRUE;
+   sink->startAfterCaps= FALSE;   /* started: no longer waiting for caps */
 
    updateClientPlaySpeed(sink, sink->playbackRate, GST_STATE(GST_ELEMENT(sink)) == GST_STATE_PLAYING ? TRUE : FALSE);
 
@@ -3917,31 +3918,6 @@ static gboolean processSendEventSinkSoc(GstWesterosSink *sink, GstEvent *event, 
 static gboolean processEventSinkSoc(GstWesterosSink *sink, GstPad *pad, GstEvent *event, gboolean *passToDefault )
 {
    gboolean result= FALSE;
-
-   if ( GST_EVENT_TYPE(event) == GST_EVENT_CAPS )
-   {
-      /* Negotiated caps: the only place the startup framerate is set. Done before the
-         startAfterLink check so the rate is known if video starts on this event. */
-      GstCaps *caps= NULL;
-      gst_event_parse_caps(event, &caps);
-      GstStructure *capsStructure= caps ? gst_caps_get_structure(caps, 0) : NULL;
-      if ( capsStructure )
-      {
-         gint numerator, denominator;
-         LOCK( sink );
-         if ( gst_structure_get_fraction(capsStructure, "framerate", &numerator, &denominator) )
-         {
-            sink->soc.capsFrameRate= convertFrameRateToNexus(numerator, denominator);
-            GST_INFO("negotiated caps framerate %d/%d nexusFrameRate %d", numerator, denominator, sink->soc.capsFrameRate);
-         }
-         else
-         {
-            GST_INFO("negotiated caps have no framerate, using unknown");
-            sink->soc.capsFrameRate= NEXUS_VideoFrameRate_eUnknown;
-         }
-         UNLOCK( sink );
-      }
-   }
 	
    LOCK( sink );
    if ( sink->startAfterLink && !sink->videoStarted && (!sink->rm || sink->resAssignedId >= 0) )
@@ -3959,6 +3935,32 @@ static gboolean processEventSinkSoc(GstWesterosSink *sink, GstPad *pad, GstEvent
 
    switch (GST_EVENT_TYPE(event))
    {
+      case GST_EVENT_CAPS:
+         {
+            /* Negotiated caps: the only place the startup framerate is set. Runs after the
+               startAfterLink check so any start on this event defers to accept_caps, which
+               parses HDR info before starting video. */
+            GstCaps *caps= NULL;
+            gst_event_parse_caps(event, &caps);
+            GstStructure *capsStructure= caps ? gst_caps_get_structure(caps, 0) : NULL;
+            if ( capsStructure )
+            {
+               gint numerator, denominator;
+               LOCK( sink );
+               if ( gst_structure_get_fraction(capsStructure, "framerate", &numerator, &denominator) )
+               {
+                  sink->soc.capsFrameRate= convertFrameRateToNexus(numerator, denominator);
+                  GST_INFO("negotiated caps framerate %d/%d nexusFrameRate %d", numerator, denominator, sink->soc.capsFrameRate);
+               }
+               else
+               {
+                  GST_INFO("negotiated caps have no framerate, using unknown");
+                  sink->soc.capsFrameRate= NEXUS_VideoFrameRate_eUnknown;
+               }
+               UNLOCK( sink );
+            }
+         }
+         break;
       case GST_EVENT_CUSTOM_DOWNSTREAM:
       case GST_EVENT_CUSTOM_DOWNSTREAM_OOB:
          {
