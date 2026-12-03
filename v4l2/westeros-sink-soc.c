@@ -7694,8 +7694,10 @@ static gpointer wstEOSDetectionThread(gpointer data)
 		  sink->soc.videoDecodeStartTime = g_get_monotonic_time();
 		  if(doReset)
 		  {
+			  pthread_mutex_lock(&sink->soc.reset_lock);
 			  GST_ERROR("calling westeros decoder reset");
 			  wstDecoderReset(sink,false);
+			  pthread_mutex_unlock(&sink->soc.reset_lock);
 			  sink->soc.decodeError= false;
 			  doReset = false;
 		  }
