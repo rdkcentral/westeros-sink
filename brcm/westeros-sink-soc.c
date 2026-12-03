@@ -1692,18 +1692,10 @@ gboolean gst_westeros_sink_soc_accept_caps( GstWesterosSink *sink, GstCaps *caps
       {
          result= TRUE;
       }
-
-      gint numerator, denominator;
-      if ( gst_structure_get_fraction(structure, "framerate", &numerator, &denominator) )
-      {
-         sink->soc.capsFrameRate= convertFrameRateToNexus(numerator, denominator);
-         GST_INFO("gst_westeros_sink_soc_accept_caps framerate %d/%d nexusFrameRate %d", numerator, denominator, sink->soc.capsFrameRate);
-      }
-      else if(sink->startAfterCaps) // don't let link caps query set NEXUS_VideoFrameRate_eUnknown , only later negotiated query should 
-      {
-         GST_INFO("gst_westeros_sink_soc_accept_caps no framerate in caps using unknown");
-         sink->soc.capsFrameRate= NEXUS_VideoFrameRate_eUnknown;
-      }
+	   
+      /* framerate is intentionally not handled here: accept_caps is also called for
+         link-time capability queries. capsFrameRate is set from negotiated CAPS events
+         only, in processEventSinkSoc. */
 
       #if ((NEXUS_PLATFORM_VERSION_MAJOR >= 18) || (NEXUS_PLATFORM_VERSION_MAJOR >= 17 && NEXUS_PLATFORM_VERSION_MINOR >= 3))
       {
@@ -3926,6 +3918,31 @@ static gboolean processEventSinkSoc(GstWesterosSink *sink, GstPad *pad, GstEvent
 {
    gboolean result= FALSE;
 
+   if ( GST_EVENT_TYPE(event) == GST_EVENT_CAPS )
+   {
+      /* Negotiated caps: the only place the startup framerate is set. Done before the
+         startAfterLink check so the rate is known if video starts on this event. */
+      GstCaps *caps= NULL;
+      gst_event_parse_caps(event, &caps);
+      GstStructure *capsStructure= caps ? gst_caps_get_structure(caps, 0) : NULL;
+      if ( capsStructure )
+      {
+         gint numerator, denominator;
+         LOCK( sink );
+         if ( gst_structure_get_fraction(capsStructure, "framerate", &numerator, &denominator) )
+         {
+            sink->soc.capsFrameRate= convertFrameRateToNexus(numerator, denominator);
+            GST_INFO("negotiated caps framerate %d/%d nexusFrameRate %d", numerator, denominator, sink->soc.capsFrameRate);
+         }
+         else
+         {
+            GST_INFO("negotiated caps have no framerate, using unknown");
+            sink->soc.capsFrameRate= NEXUS_VideoFrameRate_eUnknown;
+         }
+         UNLOCK( sink );
+      }
+   }
+	
    LOCK( sink );
    if ( sink->startAfterLink && !sink->videoStarted && (!sink->rm || sink->resAssignedId >= 0) )
    {
