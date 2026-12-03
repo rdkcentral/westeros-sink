@@ -2612,6 +2612,7 @@ void gst_westeros_sink_soc_flush( GstWesterosSink *sink )
    sink->soc.startedOutOfSegment= FALSE;
    sink->soc.decoderRetryCount= 0;
    sink->soc.decoderResetNeeded=FALSE;
+   sink->soc.decodeError= FALSE;
    wstFlushPixelAspectRatio( sink, false );
    #ifdef USE_GST_AFD
    wstFlushAFDInfo( sink, false );
