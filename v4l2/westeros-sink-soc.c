@@ -7405,7 +7405,6 @@ capture_start:
       		        {
 		  			GST_ERROR("decoder retry exceeded or got EOS detected-- retry count:%d",sink->soc.decoderRetryCount);
 					sink->soc.decoderRetryCount=0;
-                    sink->soc.decodeError= TRUE;
 				    pthread_mutex_unlock(&sink->soc.reset_lock);
                     postDecodeErrorAndExit( sink, "no output from decoder" );
                     goto exit;			
@@ -7420,7 +7419,7 @@ capture_start:
 				pthread_mutex_unlock(&sink->soc.reset_lock);
 				GST_ERROR("Going to et new video decode start time\n");
 		    }
-
+			sink->soc.decodeError= true;
                   }
                }
                usleep( 1000 );
@@ -7685,6 +7684,7 @@ static gpointer wstEOSDetectionThread(gpointer data)
       {
 	      GST_ERROR("In wstEOSDetectionThread: Resetting the decoder");
 		  sink->soc.decoderRetryCount++;
+		  
 		  if ( sink->videoStarted )
           {
 			  doReset = true;
@@ -7696,6 +7696,7 @@ static gpointer wstEOSDetectionThread(gpointer data)
 		  {
 			  GST_ERROR("calling westeros decoder reset");
 			  wstDecoderReset(sink,false);
+			  sink->soc.decodeError= false;
 			  doReset = false;
 		  }
       }
