@@ -7679,7 +7679,16 @@ static gpointer wstEOSDetectionThread(gpointer data)
 
    while( !sink->soc.quitEOSDetectionThread )
    {
-	   pthread_mutex_lock(&sink->soc.reset_lock);
+      if ( pthread_mutex_trylock(&sink->soc.reset_lock) != 0 )
+      {
+         usleep( 1000 );
+         continue;
+      }
+      if ( sink->soc.quitEOSDetectionThread )
+      {
+         pthread_mutex_unlock(&sink->soc.reset_lock);
+         break;
+      }
       usleep( 1000000/frameRate );
       if(sink->soc.decoderResetNeeded )
       {
