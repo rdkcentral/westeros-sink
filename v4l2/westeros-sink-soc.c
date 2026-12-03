@@ -7679,8 +7679,8 @@ static gpointer wstEOSDetectionThread(gpointer data)
 
    while( !sink->soc.quitEOSDetectionThread )
    {
+	   pthread_mutex_lock(&sink->soc.reset_lock);
       usleep( 1000000/frameRate );
-	 // pthread_mutex_lock(&sink->soc.reset_lock);
       if(sink->soc.decoderResetNeeded )
       {
 	      GST_ERROR("In wstEOSDetectionThread: Resetting the decoder");
@@ -7691,24 +7691,25 @@ static gpointer wstEOSDetectionThread(gpointer data)
 			  doReset = true;
 		  }
 		  sink->soc.decoderResetNeeded = false;
-		 // pthread_mutex_unlock(&sink->soc.reset_lock);
 		  sink->soc.videoDecodeStartTime = g_get_monotonic_time();
 		  if(doReset)
 		  {
-			  pthread_mutex_lock(&sink->soc.reset_lock);
+			 // pthread_mutex_lock(&sink->soc.reset_lock);
 			  GST_ERROR("calling westeros decoder reset");
 			  wstDecoderReset(sink,false);
-			  pthread_mutex_unlock(&sink->soc.reset_lock);
+			 // pthread_mutex_unlock(&sink->soc.reset_lock);
 			  sink->soc.decodeError= false;
 			  doReset = false;
 		  }
+		  pthread_mutex_unlock(&sink->soc.reset_lock);
+
       }
 	  else
 	  {
-		  		//  pthread_mutex_unlock(&sink->soc.reset_lock);
+		  		pthread_mutex_unlock(&sink->soc.reset_lock);
 	  }
 	   
-
+	
       if ( !sink->soc.quitEOSDetectionThread )
       {
          LOCK(sink)
