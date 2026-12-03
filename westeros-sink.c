@@ -193,12 +193,18 @@ static void shellSurfaceStatus(void *data,
 {
    GstWesterosSink *sink= (GstWesterosSink*)data;
    WESTEROS_UNUSED(wl_simple_shell);
-   WESTEROS_UNUSED(surfaceId);
    WESTEROS_UNUSED(name);
    WESTEROS_UNUSED(x);
    WESTEROS_UNUSED(y);
    WESTEROS_UNUSED(width);
    WESTEROS_UNUSED(height);
+
+   /* Ignore events whose surface ID does not match the sink's. */
+   if ( surfaceId != sink->surfaceId )
+   {
+      return;
+   }
+
    if ( sink->show )
    {
       sink->visible= visible;
