@@ -993,7 +993,7 @@ gboolean gst_westeros_sink_soc_init( GstWesterosSink *sink )
    sink->soc.frameInCount= 0;
    sink->soc.frameOutCount= 0;
    sink->soc.videoDecodeStartTime= 0;
-      sink->soc.decoderRetryCount=0;
+   sink->soc.decoderRetryCount=0;
    sink->soc.decoderResetNeeded=FALSE;
    sink->soc.frameDecodeCount= 0;
    sink->soc.frameDisplayCount= 0;
@@ -2610,7 +2610,7 @@ void gst_westeros_sink_soc_flush( GstWesterosSink *sink )
    sink->soc.lastBuffer= 0;
    sink->soc.prerollBuffer= 0;
    sink->soc.startedOutOfSegment= FALSE;
-     sink->soc.decoderRetryCount= 0;
+   sink->soc.decoderRetryCount= 0;
    sink->soc.decoderResetNeeded=FALSE;
    sink->soc.decodeError= FALSE;
    wstFlushPixelAspectRatio( sink, false );
@@ -7389,37 +7389,35 @@ capture_start:
                      break;
                   }
                }
-	       GST_ERROR("sink->soc.frameDecodeCount before condition check:%d",sink->soc.frameDecodeCount);
                if ( (sink->soc.frameDecodeCount == 0) && (sink->soc.frameInCount > 0) && !sink->soc.videoPaused && !sink->soc.decodeError )
                {
                   gint64 now= g_get_monotonic_time();
                   float frameRate= (sink->soc.frameRate != 0.0 ? sink->soc.frameRate : 30.0);
                   float frameDelay= sink->soc.frameInCount / frameRate;
                   GST_DEBUG("frameRate:%f, sink->soc.frameDecodeCount:%d, frameDelay:%f, Video Decode Start time:%" PRId64", Now time:%" PRId64" ", frameRate,sink->soc.frameDecodeCount, frameDelay, sink->soc.videoDecodeStartTime, now);
-		  if ( (frameDelay > 1.0) && (now-sink->soc.videoDecodeStartTime > 300000LL) )
+		         if ( (frameDelay > 1.0) && (now-sink->soc.videoDecodeStartTime > 300000LL) )
                  {
-		      if ( pthread_mutex_trylock(&sink->soc.reset_lock) != 0 )
+		              if ( pthread_mutex_trylock(&sink->soc.reset_lock) != 0 )
                       {
                          usleep( 1000 );
                          continue;
                       }
-                      GST_ERROR("decoderRetryCount :%d", sink->soc.decoderRetryCount);
-		      if (sink->soc.decoderRetryCount >= MAX_DECODER_RETRIES || sink->soc.decoderEOS)
-      		      {
-		  	  GST_ERROR("decoder retry exceeded or got EOS detected-- retry count:%d",sink->soc.decoderRetryCount);
-					sink->soc.decoderRetryCount=0;
-				    pthread_mutex_unlock(&sink->soc.reset_lock);
-                          postDecodeErrorAndExit( sink, "no output from decoder" );
-                          goto exit;
+		              if (sink->soc.decoderRetryCount >= MAX_DECODER_RETRIES || sink->soc.decoderEOS)
+      		          {
+		  	  			GST_ERROR("decoder retry exceeded or got EOS detected-- retry count:%d",sink->soc.decoderRetryCount);
+						sink->soc.decoderRetryCount=0;
+				    	pthread_mutex_unlock(&sink->soc.reset_lock);
+                        postDecodeErrorAndExit( sink, "no output from decoder" );
+                        goto exit;
 		    				
-		      }
-		    else{
-			GST_ERROR("No decoder output detected.Performing decoder reset (%d/%d)", sink->soc.decoderRetryCount,MAX_DECODER_RETRIES);
-				sink->soc.decoderResetNeeded = true;
-				//postDecodeError( sink, "no output from decoder" );
-				pthread_mutex_unlock(&sink->soc.reset_lock);
-		    }
-			sink->soc.decodeError= true;
+		     		 }
+		   			 else{
+						GST_ERROR("No decoder output detected.Performing decoder reset (%d/%d)", sink->soc.decoderRetryCount,MAX_DECODER_RETRIES);
+						sink->soc.decoderResetNeeded = true;
+						//postDecodeError( sink, "no output from decoder" );
+						pthread_mutex_unlock(&sink->soc.reset_lock);
+		    		}
+					sink->soc.decodeError= true;
                   }
                }
                usleep( 1000 );
@@ -7676,7 +7674,6 @@ static gpointer wstEOSDetectionThread(gpointer data)
    UNLOCK(sink);
    while( !sink->soc.quitEOSDetectionThread )
    {
-
       if ( pthread_mutex_trylock(&sink->soc.reset_lock) != 0 )
       {
          usleep( 1000 );
@@ -7687,13 +7684,12 @@ static gpointer wstEOSDetectionThread(gpointer data)
          pthread_mutex_unlock(&sink->soc.reset_lock);
          break;
       }
-
       if(sink->soc.decoderResetNeeded )
       {
-	 sink->soc.decoderRetryCount++;
-          if ( sink->videoStarted )
-          {
-		doReset = true;
+		 sink->soc.decoderRetryCount++;
+         if ( sink->videoStarted )
+         {
+			doReset = true;
 		  }
 		  sink->soc.decoderResetNeeded = false;
 		  sink->soc.videoDecodeStartTime = g_get_monotonic_time();
@@ -7713,9 +7709,8 @@ static gpointer wstEOSDetectionThread(gpointer data)
 		  		pthread_mutex_unlock(&sink->soc.reset_lock);
 	  }
 	   
-       // usleep( 1000000/frameRate );
-	usleep(5000);
-
+       usleep( 1000000/frameRate );
+	   
       if ( !sink->soc.quitEOSDetectionThread )
       {
          LOCK(sink)
