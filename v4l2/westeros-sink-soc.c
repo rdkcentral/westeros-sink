@@ -2877,20 +2877,18 @@ static void wstSinkSocStopVideo( GstWesterosSink *sink )
 {
    if (WST_SINK_MODE_RAW != sink->soc.sinkMode)
    {
-   if ( sink->soc.videoOutputThread )
-   {
-      sink->soc.quitVideoOutputThread= TRUE;
-      g_thread_join( sink->soc.videoOutputThread );
-      sink->soc.videoOutputThread= NULL;
-   }
-
    if ( sink->soc.eosDetectionThread )
    {
       sink->soc.quitEOSDetectionThread= TRUE;
       g_thread_join( sink->soc.eosDetectionThread );
       sink->soc.eosDetectionThread= NULL;
    }
-
+   if ( sink->soc.videoOutputThread )
+   {
+      sink->soc.quitVideoOutputThread= TRUE;
+      g_thread_join( sink->soc.videoOutputThread );
+      sink->soc.videoOutputThread= NULL;
+   }
    LOCK(sink);
    if ( sink->soc.conn )
    {
