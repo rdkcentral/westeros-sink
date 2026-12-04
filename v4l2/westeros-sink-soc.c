@@ -7414,7 +7414,7 @@ capture_start:
 		   			 else{
 						GST_ERROR("No decoder output detected.Performing decoder reset (%d/%d)", sink->soc.decoderRetryCount,MAX_DECODER_RETRIES);
 						sink->soc.decoderResetNeeded = true;
-						 if (sink->soc.eosEventSeen)
+                         if (sink->eosEventSeen)
 							{
 							   GST_WARNING("EOS already received: skip decoder recovery");
 							   pthread_mutex_unlock(&sink->soc.reset_lock);
