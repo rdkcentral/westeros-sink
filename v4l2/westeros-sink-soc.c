@@ -7418,7 +7418,7 @@ capture_start:
 							{
 							   GST_WARNING("EOS already received: skip decoder recovery");
 							   pthread_mutex_unlock(&sink->soc.reset_lock);
-							   return;
+                               goto exit;
 							}
 						//postDecodeError( sink, "no output from decoder" );
 						pthread_mutex_unlock(&sink->soc.reset_lock);
