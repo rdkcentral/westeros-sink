@@ -2889,6 +2889,8 @@ static void wstSinkSocStopVideo( GstWesterosSink *sink )
       g_thread_join( sink->soc.videoOutputThread );
       sink->soc.videoOutputThread= NULL;
    }
+   sink->soc.decoderRetryCount= 0;
+   sink->soc.decoderResetNeeded= FALSE;
    LOCK(sink);
    if ( sink->soc.conn )
    {
