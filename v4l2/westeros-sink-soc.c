@@ -2489,19 +2489,21 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
                }
 
                memcpy( start, &inData[offset], copylen );
-			   GST_ERROR("Frame size=%d bytes=%02X %02X %02X %02X %02X %02X %02X %02X",
-          copylen,
-          inData[offset+0],
-          inData[offset+1],
-          inData[offset+2],
-          inData[offset+3],
-          inData[offset+4],
-          inData[offset+5],
-          inData[offset+6],
-          inData[offset+7]);
-		  int nalType = (inData[offset+4] >> 1) & 0x3F;
-
-          GST_ERROR("HEVC NAL type=%d size=%d", nalType, copylen);
+               if ( copylen >= 8 )
+               {
+                  int nalType= (inData[offset+4] >> 1) & 0x3F;
+                  GST_ERROR("Frame size=%d bytes=%02X %02X %02X %02X %02X %02X %02X %02X",
+                     copylen,
+                     inData[offset+0],
+                     inData[offset+1],
+                     inData[offset+2],
+                     inData[offset+3],
+                     inData[offset+4],
+                     inData[offset+5],
+                     inData[offset+6],
+                     inData[offset+7]);
+                  GST_ERROR("HEVC NAL type=%d size=%d", nalType, copylen);
+               }
 				GST_ERROR("Copied the memdump data to decoder");
                offset += copylen;
                avail -= copylen;
