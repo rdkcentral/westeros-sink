@@ -7413,15 +7413,15 @@ capture_start:
 		     		 }
 		   			 else{
 						GST_ERROR("No decoder output detected.Performing decoder reset (%d/%d)", sink->soc.decoderRetryCount,MAX_DECODER_RETRIES);
-						sink->soc.decoderResetNeeded = true;
-                         if (sink->eosEventSeen)
-							{
-							   GST_WARNING("EOS already received: skip decoder recovery");
-							   pthread_mutex_unlock(&sink->soc.reset_lock);
-                               goto exit;
-							}
-						//postDecodeError( sink, "no output from decoder" );
-						pthread_mutex_unlock(&sink->soc.reset_lock);
+                        if ( sink->eosEventSeen )
+                        {
+                           GST_WARNING("EOS already received: cannot recover decoder");
+                           pthread_mutex_unlock(&sink->soc.reset_lock);
+                           postDecodeErrorAndExit( sink, "no output from decoder at EOS" );
+                           goto exit;
+                        }
+                        sink->soc.decoderResetNeeded= true;
+                        pthread_mutex_unlock(&sink->soc.reset_lock);
 		    		}
 					sink->soc.decodeError= true;
                   }
