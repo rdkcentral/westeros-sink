@@ -2628,6 +2628,7 @@ gboolean gst_westeros_sink_soc_start_video( GstWesterosSink *sink )
    sink->soc.frameOutCount= 0;
    sink->soc.frameDecodeCount= 0;
    sink->soc.frameDisplayCount= 0;
+   sink->soc.frameInCount= 0;
    sink->soc.numDropped= 0;
    sink->soc.frameDisplayCount= 0;
    sink->soc.decoderLastFrame= 0;
