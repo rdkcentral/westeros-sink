@@ -7699,7 +7699,7 @@ static gpointer wstEOSDetectionThread(gpointer data)
 		  }
 		  sink->soc.decoderResetNeeded = false;
 		  sink->soc.videoDecodeStartTime = g_get_monotonic_time();
-		  if(doReset)
+		  if(doReset && !sink->eosEventSeen)
 		  {
 			  GST_ERROR("calling westeros decoder reset");
 			  wstDecoderReset(sink,false);
