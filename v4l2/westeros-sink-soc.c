@@ -2404,7 +2404,8 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
             sink->soc.inBuffers[buffIndex].buf.m.fd= gst_dmabuf_memory_get_fd(mem);
             sink->soc.inBuffers[buffIndex].buf.length= maxSize;
          }
-         rc= IOCTL( sink->soc.v4l2Fd, VIDIOC_QBUF, &sink->soc.inBuffers[buffIndex].buf );
+        
+	 rc= IOCTL( sink->soc.v4l2Fd, VIDIOC_QBUF, &sink->soc.inBuffers[buffIndex].buf );
          if ( rc < 0 )
          {
             GST_ERROR("gst_westeros_sink_soc_render: queuing input buffer failed: rc %d errno %d", rc, errno );
@@ -2488,7 +2489,22 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
                }
 
                memcpy( start, &inData[offset], copylen );
-
+               if ( copylen >= 8 )
+               {
+                  int nalType= (inData[offset+4] >> 1) & 0x3F;
+                  GST_ERROR("Frame size=%d bytes=%02X %02X %02X %02X %02X %02X %02X %02X",
+                     copylen,
+                     inData[offset+0],
+                     inData[offset+1],
+                     inData[offset+2],
+                     inData[offset+3],
+                     inData[offset+4],
+                     inData[offset+5],
+                     inData[offset+6],
+                     inData[offset+7]);
+                  GST_ERROR("HEVC NAL type=%d size=%d", nalType, copylen);
+               }
+				GST_ERROR("Copied the memdump data to decoder");
                offset += copylen;
                avail -= copylen;
 
