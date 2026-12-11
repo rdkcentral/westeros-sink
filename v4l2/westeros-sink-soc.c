@@ -2628,6 +2628,7 @@ gboolean gst_westeros_sink_soc_start_video( GstWesterosSink *sink )
    sink->soc.frameOutCount= 0;
    sink->soc.frameDecodeCount= 0;
    sink->soc.frameDisplayCount= 0;
+   //sink->soc.frameInCount= 0;
    sink->soc.numDropped= 0;
    sink->soc.frameDisplayCount= 0;
    sink->soc.decoderLastFrame= 0;
@@ -3890,6 +3891,8 @@ static bool wstSetupInputBuffers( GstWesterosSink *sink )
       }
       sink->soc.inBuffers[i].fd= -1;
    }
+   GST_ERROR("frameInCount value reset");
+   sink->soc.frameInCount= 0;
    UNLOCK(sink);
 
    result= true;
