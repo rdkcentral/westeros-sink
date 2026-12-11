@@ -202,6 +202,9 @@ static void shellSurfaceStatus(void *data,
    /* Ignore events whose surface ID does not match the sink's. */
    if ( surfaceId != sink->surfaceId )
    {
+      GST_WARNING_OBJECT(sink,
+                         "Ignoring status for unmatched surface ID %u (sink: %u)",
+                         surfaceId, sink->surfaceId);
       return;
    }
 
