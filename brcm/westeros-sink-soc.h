@@ -139,6 +139,8 @@ struct _GstWesterosSinkSoc
    gboolean secureVideo;
    gboolean haveHardware;
    gboolean logLatency;
+   gboolean limit_buffering;
+   guint limit_buffering_ms;
    #ifdef ENABLE_SW_DECODE
    GstPad *dataProbePad;
    gboolean dataProbeNeedStartCodes;
