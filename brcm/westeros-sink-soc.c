@@ -116,7 +116,9 @@ enum
   PROP_FRAME_STEP_ON_PREROLL,
   PROP_ENABLE_TEXTURE,
   PROP_QUEUED_FRAMES,
-  PROP_REPORT_DECODE_ERRORS
+  PROP_REPORT_DECODE_ERRORS,
+  PROP_LIMIT_BUFFERING,
+  PROP_LIMIT_BUFFERING_MS
   #if (NEXUS_NUM_VIDEO_WINDOWS > 1)
   ,
   PROP_PIP
@@ -305,6 +307,18 @@ void gst_westeros_sink_soc_class_init(GstWesterosSinkClass *klass)
      g_param_spec_boolean ("report-decode-errors",
                            "enable decodoe error signal",
                            "0: disable; 1: enable", FALSE, G_PARAM_READWRITE));
+
+   g_object_class_install_property (gobject_class, PROP_LIMIT_BUFFERING,
+     g_param_spec_boolean ("limit_buffering",
+                           "limit buffering",
+                           "Use min decoder buffering for backpressure",
+                           FALSE, G_PARAM_READWRITE));
+
+   g_object_class_install_property (gobject_class, PROP_LIMIT_BUFFERING_MS,
+     g_param_spec_uint ("limit_buffering_ms",
+                        "limit buffering ms",
+                        "Set millisecond threshold used if limit_buffering is set",
+                        0, G_MAXUINT32, 5000, G_PARAM_READWRITE));
 
 
    #if (NEXUS_NUM_VIDEO_WINDOWS > 1)
@@ -950,6 +964,41 @@ gboolean gst_westeros_sink_soc_init( GstWesterosSink *sink )
    sink->soc.positionResourcesLost= 0;
    sink->soc.haveHardware= FALSE;
    sink->soc.logLatency= false;
+   sink->soc.limit_buffering= FALSE;
+   sink->soc.limit_buffering_ms= 5000;
+
+   {
+      const gchar *limit_str = g_getenv("GST_WESTEROS_SINK_LIMIT_BUFFERING");
+      if (limit_str)
+      {
+         if (limit_str[0] == 'n' || limit_str[0] == 'N' || limit_str[0] == '0')
+         {
+            sink->soc.limit_buffering = FALSE;
+         }
+         else
+         {
+            sink->soc.limit_buffering = TRUE;
+         }
+      }
+      else
+      {
+         /* No explicit setting: enable backpressure only for the Spotify app container.
+          * Per-app containers set APPLICATION_NAME / ESSRMGR_APPID to the app id. */
+         const gchar *appName = g_getenv("APPLICATION_NAME");
+         if ( !appName ) appName = g_getenv("ESSRMGR_APPID");
+         if ( appName && (g_ascii_strcasecmp(appName, "Spotify") == 0) )
+         {
+            sink->soc.limit_buffering = TRUE;
+            GST_INFO("limit_buffering enabled for app %s", appName);
+         }
+      }
+
+      const gchar *limit_ms_str = g_getenv("GST_WESTEROS_SINK_LIMIT_BUFFERING_MS");
+      if (limit_ms_str)
+      {
+         sink->soc.limit_buffering_ms = atoi(limit_ms_str);
+      }
+   }
    #ifdef ENABLE_SW_DECODE
    sink->soc.dataProbeNeedStartCodes= FALSE;
    sink->soc.dataProbePad= 0;
@@ -1288,6 +1337,18 @@ void gst_westeros_sink_soc_set_property(GObject *object, guint prop_id, const GV
             sink->soc.enableDecodeErrorSignal= g_value_get_boolean(value);
             break;
          }
+      case PROP_LIMIT_BUFFERING:
+         {
+            sink->soc.limit_buffering = g_value_get_boolean(value);
+            GST_INFO_OBJECT(sink, "limit_buffering=%d", sink->soc.limit_buffering);
+            break;
+         }
+      case PROP_LIMIT_BUFFERING_MS:
+         {
+            sink->soc.limit_buffering_ms = g_value_get_uint(value);
+            GST_INFO_OBJECT(sink, "limit_buffering_ms=%u", sink->soc.limit_buffering_ms);
+            break;
+         }
       #if (NEXUS_NUM_VIDEO_WINDOWS > 1)
       case PROP_PIP:
          {
@@ -1337,6 +1398,12 @@ void gst_westeros_sink_soc_get_property(GObject *object, guint prop_id, GValue *
          break;
       case PROP_VIDEO_DECODER:
          g_value_set_pointer(value, sink->soc.videoDecoder);
+         break;
+      case PROP_LIMIT_BUFFERING:
+         g_value_set_boolean(value, sink->soc.limit_buffering);
+         break;
+      case PROP_LIMIT_BUFFERING_MS:
+         g_value_set_uint(value, sink->soc.limit_buffering_ms);
          break;
       case PROP_ENABLE_CC_PASSTHRU:
          g_value_set_boolean(value, sink->soc.enableCCPassthru);
@@ -1820,6 +1887,30 @@ void gst_westeros_sink_soc_set_startPTS( GstWesterosSink *sink, gint64 pts )
    updateClientPlaySpeed(sink, sink->playbackRate, GST_STATE(GST_ELEMENT(sink)) == GST_STATE_PLAYING );
 }
 
+/* Read the decoder PTS (45 kHz) under the sink lock so a resource revocation
+ * (sinkReleaseVideo) cannot release the decoder handle while it is being queried. */
+static gboolean sinkGetDecoderPts45k( GstWesterosSink *sink, guint32 *pts45k )
+{
+   gboolean ok= FALSE;
+   NEXUS_VideoDecoderStatus videoStatus;
+
+   LOCK( sink );
+   if ( sink->soc.haveHardware && sink->soc.videoDecoder )
+   {
+      if ( NEXUS_SimpleVideoDecoder_GetStatus( sink->soc.videoDecoder, &videoStatus ) == NEXUS_SUCCESS )
+      {
+         if ( videoStatus.started && videoStatus.pts > 0 && (videoStatus.numDecoded > 0 || videoStatus.numDisplayed > 0) )
+         {
+            *pts45k= videoStatus.pts;
+            ok= TRUE;
+         }
+      }
+   }
+   UNLOCK( sink );
+
+   return ok;
+}
+
 void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
 {
    WESTEROS_UNUSED(sink);
@@ -1846,6 +1937,43 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
          GST_WARNING("Buffer PTS %u ms is far from lastStartPts %u ms", bufferPtsMs, sink->soc.lastStartPts45k/45);
       }
       sink->soc.chkBufToStartPts= FALSE;
+   }
+
+   if ( sink->soc.limit_buffering && sink->soc.limit_buffering_ms > 0 && GST_BUFFER_PTS_IS_VALID(buffer) )
+   {
+      /* Decoder PTS is a 32 bit 45 kHz value that wraps, so compare in that domain with a signed difference */
+      guint32 bufferPts45k= (guint32)gst_util_uint64_scale( GST_BUFFER_PTS(buffer), 45000, GST_SECOND );
+      guint32 decoderPts45k;
+
+      if ( sinkGetDecoderPts45k( sink, &decoderPts45k ) )
+      {
+         gint32 delta45k= (gint32)(bufferPts45k - decoderPts45k);
+         int waitRetry= 60; /* Max 60 retries * 50ms = 3.0s max wait safety limit */
+
+         while ( sink->soc.limit_buffering &&
+                 delta45k > 0 &&
+                 (guint)(delta45k/45) > sink->soc.limit_buffering_ms &&
+                 GST_STATE(GST_ELEMENT(sink)) == GST_STATE_PLAYING &&
+                 /* A pending PLAYING->PAUSED/READY change leaves GST_STATE at PLAYING until it
+                  * completes; stop waiting so the state change is not blocked by this loop. */
+                 (GST_STATE_PENDING(GST_ELEMENT(sink)) == GST_STATE_VOID_PENDING ||
+                  GST_STATE_PENDING(GST_ELEMENT(sink)) == GST_STATE_PLAYING) &&
+                 !sink->flushStarted &&
+                 waitRetry > 0 )
+         {
+            GST_LOG_OBJECT(sink, "westeros-sink backpressure wait: bufferedMs=%u > limitMs=%u (bufPts=%u decPts=%u)",
+                           (guint)(delta45k/45), sink->soc.limit_buffering_ms, bufferPts45k/45, decoderPts45k/45);
+
+            g_usleep(50000); /* sleep 50ms (sink lock not held) to exert backpressure upstream */
+
+            if ( !sinkGetDecoderPts45k( sink, &decoderPts45k ) )
+            {
+               break;
+            }
+            delta45k= (gint32)(bufferPts45k - decoderPts45k);
+            waitRetry--;
+         }
+      }
    }
 }
 
