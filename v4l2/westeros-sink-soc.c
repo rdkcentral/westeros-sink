@@ -7382,6 +7382,7 @@ capture_start:
                      break;
                   }
                }
+				GST_ERROR("frameInCount: %d",sink->soc.frameInCount);
                if ( (sink->soc.frameDecodeCount == 0) && (sink->soc.frameInCount > 0) && !sink->soc.videoPaused && !sink->soc.decodeError )
                {
                   gint64 now= g_get_monotonic_time();
