@@ -42,6 +42,7 @@
 #include <signal.h>
 #include <glib-unix.h>
 #include <map>
+#include <math.h>
 
 #define EOS_STALL_US (4 * G_USEC_PER_SEC)
 #include <gst/gst.h>
@@ -65,6 +66,9 @@ typedef struct _Feed {
     unsigned x, y, width, height;
     gint zorder;
     gboolean noaudio, use_playbin3, use_brcmsink;
+    gboolean avsync;            /* -avsync: print stc / video pts / audio pts at each acquired frame */
+    GstElement *audio_dec;      /* brcmaudiodecoder (ref held), for -avsync */
+    GstElement *stc_elem;       /* element with a "get_stc" property (ref held), for -avsync */
     int loop_mode;              /* LOOP_NONE / LOOP_RESTART / LOOP_SEEK */
     double loop_seek_sec;       /* position -loop_seek returns to, in seconds (default 0) */
     gboolean rearm_stall;       /* set after a loop seek: forget the old last-frame time */
@@ -335,6 +339,89 @@ static void handle_end_of_stream(Feed *s)
     if (s->main_loop) g_main_loop_quit(s->main_loop);
 }
 
+
+/* ------------------------------------------------------------------ */
+/* -avsync: stc / video pts / audio pts monitor                        */
+/* ------------------------------------------------------------------ */
+
+/* All three are compared in 45kHz ticks, the unit of the Nexus PTS and STC.
+ *   video pts: CapturedFrame::presentationTimeNs (ns) converted to ticks
+ *   audio pts: "audio_pts" property of brcmaudiodecoder (NEXUS audio decoder status pts)
+ *   stc:       "get_stc" property (ns by default) of the brcm audio sink, which reads the
+ *              stc channel shared by the decoders; converted to ticks.  westerossink and
+ *              brcmaudiodecoder have no such property.
+ * If no element with "get_stc" is found, stc is shown as n/a and only v-a is reported. */
+#define AVSYNC_THRESHOLD_MS   100.0
+#define AVSYNC_REPORT_US      1000000       /* periodic summary */
+#define AVSYNC_ALERT_GAP_US   100000        /* rate limit for out-of-sync lines */
+
+static void avsync_reset(Feed *s)
+{
+    if (s->audio_dec) { gst_object_unref(s->audio_dec); s->audio_dec = NULL; }
+    if (s->stc_elem) { gst_object_unref(s->stc_elem); s->stc_elem = NULL; }
+}
+
+static void avsync_report(Feed *s, const CapturedFrame *f)
+{
+    static gint64 last_print, last_alert;
+    static unsigned n, n_bad;
+    static double vmin = 1e9, vmax = -1e9, smin = 1e9, smax = -1e9;
+
+    if (!s->audio_dec) return;                          /* no audio element yet / -noaudio */
+
+    gint64 apts64 = 0;
+    g_object_get(s->audio_dec, "audio_pts", &apts64, NULL);
+    if (apts64 == 0) return;                            /* audio decoder not started yet */
+    uint32_t apts = (uint32_t)apts64;
+    uint32_t vpts = (uint32_t)((f->presentationTimeNs * 45000LL) / 1000000000LL);
+
+    uint32_t stc = 0;
+    gboolean have_stc = FALSE;
+    if (s->stc_elem) {
+        gint64 stc_ns = 0;
+        g_object_get(s->stc_elem, "get_stc", &stc_ns, NULL);
+        stc = (uint32_t)((stc_ns * 45LL) / 1000000LL);      /* ns -> 45kHz ticks */
+        have_stc = TRUE;
+    }
+
+    /* wrap-safe differences, ticks -> ms */
+    double v_a = (int32_t)(vpts - apts) / 45.0;
+    double v_s = have_stc ? (int32_t)(vpts - stc) / 45.0 : 0.0;
+    double a_s = have_stc ? (int32_t)(apts - stc) / 45.0 : 0.0;
+
+    gint64 now = g_get_monotonic_time();
+    if (!last_print) last_print = now;
+    n++;
+    if (v_a < vmin) vmin = v_a;
+    if (v_a > vmax) vmax = v_a;
+    if (have_stc) { if (v_s < smin) smin = v_s; if (v_s > smax) smax = v_s; }
+
+    gboolean bad = fabs(v_a) > AVSYNC_THRESHOLD_MS;
+    if (bad) n_bad++;
+    if (bad && now - last_alert >= AVSYNC_ALERT_GAP_US) {
+        last_alert = now;
+        if (have_stc)
+            g_print("AVSYNC >%dms: stc=%u vpts=%u apts=%u | v-stc=%+5.1fms a-stc=%+5.1fms v-a=%+5.1fms\n",
+                    (int)AVSYNC_THRESHOLD_MS, stc, vpts, apts, v_s, a_s, v_a);
+        else
+            g_print("AVSYNC >%dms: stc=n/a vpts=%u apts=%u | v-a=%+5.1fms\n",
+                    (int)AVSYNC_THRESHOLD_MS, vpts, apts, v_a);
+    }
+    if (now - last_print >= AVSYNC_REPORT_US) {
+        if (have_stc)
+            g_print("AVSYNC: stc=%u vpts=%u apts=%u | v-stc=%+5.1fms a-stc=%+5.1fms v-a=%+5.1fms"
+                    " | last 1s: frames=%u v-a[%+5.1f..%+5.1f]ms v-stc[%+5.1f..%+5.1f]ms over%d=%u\n",
+                    stc, vpts, apts, v_s, a_s, v_a,
+                    n, vmin, vmax, smin, smax, (int)AVSYNC_THRESHOLD_MS, n_bad);
+        else
+            g_print("AVSYNC: stc=n/a vpts=%u apts=%u | v-a=%+5.1fms | frames=%u v-a[%+5.1f..%+5.1f]ms over%d=%u\n",
+                    vpts, apts, v_a, n, vmin, vmax, (int)AVSYNC_THRESHOLD_MS, n_bad);
+        last_print = now;
+        n = n_bad = 0;
+        vmin = smin = 1e9; vmax = smax = -1e9;
+    }
+}
+
 static gboolean acquire_cb(gpointer data)
 {
     Feed *s = (Feed *)data;
@@ -395,6 +482,8 @@ static gboolean acquire_cb(gpointer data)
         return TRUE;
     }
 
+    if (s->avsync) avsync_report(s, f);
+
     /* Latch: stays set until a send succeeds, even if later HAL flags are false. */
     if (f->dmaBufObjectsFlushed) s->pending_flush = TRUE;
 
@@ -442,9 +531,20 @@ static gboolean signal_cb(gpointer data)
 
 /* Same elements pbin_play.c sets "enable-svp" on; here it is forced to FALSE so
  * the decoded frames stay CPU/GPU-importable for capture. */
-static void on_element_added(GstBin *, GstBin *, GstElement *element, gpointer)
+static void on_element_added(GstBin *, GstBin *, GstElement *element, gpointer data)
 {
+    Feed *s = (Feed *)data;
     const gchar *name = GST_ELEMENT_NAME(element);
+    if (s && s->avsync && g_strrstr(name, "brcmaudiodecoder") && !s->audio_dec &&
+        g_object_class_find_property(G_OBJECT_GET_CLASS(element), "audio_pts")) {
+        s->audio_dec = (GstElement *)gst_object_ref(element);
+        g_print("avsync: monitoring audio_pts of %s\n", name);
+    }
+    if (s && s->avsync && !s->stc_elem && !GST_IS_BIN(element) &&
+        g_object_class_find_property(G_OBJECT_GET_CLASS(element), "get_stc")) {
+        s->stc_elem = (GstElement *)gst_object_ref(element);
+        g_print("avsync: reading stc from \"get_stc\" of %s\n", name);
+    }
     if (g_strrstr(name, "brcmvideodecoder") || g_strrstr(name, "brcmaudiodecoder") ||
         g_strrstr(name, "brcmvidfilter") || g_strrstr(name, "brcmaudfilter")) {
         if (g_object_class_find_property(G_OBJECT_GET_CLASS(element), "enable-svp")) {
@@ -588,6 +688,7 @@ static void print_usage(void)
     "  -rect x,y,width,height       video window rect\n"
     "  -zorder NUM                  zorder\n"
     "  -noaudio                     don't play audio\n"
+    "  -avsync                      print stc, video pts and audio pts (v-a, v-stc, a-stc) for each acquired frame\n"
     "  -playbin3                    use playbin3\n"
     "  -brcmsink                    use brcmvideosink instead of westerossink (no capture)\n"
     "  -loop_restart                loop by restarting the whole pipeline and capture session at EOS\n"
@@ -616,6 +717,7 @@ int main(int argc, char *argv[])
         else if (!strcmp(argv[curarg], "-slots") && argc > curarg + 1) s->requested_slots = atoi(argv[++curarg]);
         else if (!strcmp(argv[curarg], "-zorder") && argc > curarg + 1) s->zorder = atoi(argv[++curarg]);
         else if (!strcmp(argv[curarg], "-noaudio")) s->noaudio = TRUE;
+        else if (!strcmp(argv[curarg], "-avsync")) s->avsync = TRUE;
         else if (!strcmp(argv[curarg], "-playbin3")) s->use_playbin3 = TRUE;
         else if (!strcmp(argv[curarg], "-brcmsink")) s->use_brcmsink = TRUE;
         else if (!strcmp(argv[curarg], "-loop_restart")) s->loop_mode = LOOP_RESTART;
@@ -658,7 +760,7 @@ _restart:
 
     g_object_set(s->playbin, "uri", s->url, NULL);
     g_object_set(s->playbin, "flags", 0x1 | 0x2 | 0x20 | 0x40, NULL);   /* video|audio|native-* */
-    g_signal_connect(s->playbin, "deep-element-added", G_CALLBACK(on_element_added), NULL);
+    g_signal_connect(s->playbin, "deep-element-added", G_CALLBACK(on_element_added), s);
     g_object_set(s->playbin, "video-sink", s->video_sink, NULL);
     if (s->noaudio) {
         g_object_set(s->playbin, "flags", 0x1 | 0x20, NULL);
@@ -708,6 +810,7 @@ _restart:
     g_print("teardown: playbin -> NULL\n");
     gst_element_set_state(s->playbin, GST_STATE_NULL);
     g_print("teardown: playbin is NULL, unref\n");
+    avsync_reset(s);
     gst_object_unref(s->playbin);
 
     if (s->loop_mode == LOOP_RESTART && ret == 0 && !g_atomic_int_get(&g_stop_requested)) {
