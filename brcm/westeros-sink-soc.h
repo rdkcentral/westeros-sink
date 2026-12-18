@@ -53,7 +53,7 @@
 typedef enum
 {
    GST_SOC_METRIC_VIDEO_FRAME_DROP= 1,
-   GST_SOC_METRIC_AUDIO_FRAME_DROP= 2,
+   /* 2 is reserved (formerly audio frame drop). It is never posted and never reused. */
    GST_SOC_METRIC_VIDEO_DECODE_ERROR= 3,
    GST_SOC_METRIC_AUDIO_DECODE_ERROR= 4,
    GST_SOC_METRIC_VIDEO_FRAME_REPEAT= 5,
@@ -151,6 +151,9 @@ struct _GstWesterosSinkSoc
    gboolean metricEos;
    gboolean metricNormalPresentation;
    gboolean metricUnderflowEnabled;
+   guint metricSuppressWindow;            /* suppress window (position-establishment window): 0 closed, 1 open: wait restart, 2 open: wait output */
+   guint32 metricSuppressWindowDisplayed; /* numDisplayed when the window started waiting for output */
+   gfloat metricClientSpeed;      /* last client play speed seen, a change opens the window */
    gboolean firstPtsCallbackCalled;
    gboolean ignoreDiscontinuity;
    gboolean checkForEOS;

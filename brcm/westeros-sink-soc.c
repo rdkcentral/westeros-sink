@@ -207,8 +207,12 @@ static const struct wl_sb_listener sbListener = {
 #define WST_METRIC_SAMPLE_COUNTERS_ONLY (0U)
 #define WST_METRIC_SAMPLE_UNDERFLOW_CALLBACK (1U)
 
-/* Upper bound on bus messages one observation may expand to. */
-#define WST_METRIC_MAX_OCCURRENCES 1024
+/* Suppress window (position-establishment window, spec 6.6): while it is open no drop, repeat or
+ * underflow episode is reported. RESTART: waiting for the decoder to start again. OUTPUT: waiting
+ * for the first displayed picture. */
+#define WST_METRIC_SUPPRESS_WINDOW_CLOSED (0U)
+#define WST_METRIC_SUPPRESS_WINDOW_OPEN_WAIT_RESTART (1U)
+#define WST_METRIC_SUPPRESS_WINDOW_OPEN_WAIT_OUTPUT (2U)
 
 typedef struct
 {
@@ -233,6 +237,7 @@ static void sinkSocMetricsEnd( GstWesterosSink *sink, gboolean eos );
 static void sinkSocMetricsSetUnderflowEnabled( GstWesterosSink *sink, gboolean enabled );
 static void sinkSocMetricsAfterStart( GstWesterosSink *sink );
 static void sinkSocMetricsBeforeStop( GstWesterosSink *sink );
+static void sinkSocMetricsClientSpeed( GstWesterosSink *sink, gfloat speed );
 static gboolean sinkSocMetricsDrain( GstWesterosSink *sink );
 
 void gst_westeros_sink_soc_class_init(GstWesterosSinkClass *klass)
@@ -862,6 +867,7 @@ gboolean gst_westeros_sink_soc_init( GstWesterosSink *sink )
    g_queue_init(&sink->soc.metricMessages);
    sink->soc.metricNormalPresentation= TRUE;
    sink->soc.metricUnderflowEnabled= TRUE;
+   sink->soc.metricClientSpeed= 1.0;
    sink->soc.captureWidth= -1;
    sink->soc.captureHeight= -1;
    sink->soc.captureWidthNext= DEFAULT_CAPTURE_WIDTH;
@@ -3777,6 +3783,7 @@ static void updateClientPlaySpeed( GstWesterosSink *sink, gfloat clientPlaySpeed
 {
    NEXUS_VideoDecoderTrickState trickState;
 
+   sinkSocMetricsClientSpeed(sink, clientPlaySpeed);
    sinkSocMetricsOutput(sink, playing);
    GST_LOG("updateClientPlaySpeed: enter: clientPlaySpeed %f playing %d", clientPlaySpeed, playing);
    if ( !sink->videoStarted || sink->soc.serverPlaySpeed != 1.0 )
@@ -5446,12 +5453,6 @@ static gboolean sinkSocQueueMetric( GstElement *element, guint metric, guint obs
    {
       return TRUE;
    }
-   if ( messages > WST_METRIC_MAX_OCCURRENCES )
-   {
-      GST_WARNING_OBJECT(element, "Capping %" G_GUINT64_FORMAT " messages of metric %u/%u to %u",
-         messages, metric, observation, WST_METRIC_MAX_OCCURRENCES);
-      messages= WST_METRIC_MAX_OCCURRENCES;
-   }
    pending= g_new(GstWesterosSinkSocMetricMessage, 1);
    pending->metric= metric;
    pending->observation= observation;
@@ -5584,6 +5585,7 @@ static void sinkSocMetricsSampleLocked( GstWesterosSink *sink, guint evidence )
    guint64 repeats;
    guint64 fifoEmpty;
    gint64 pts= -1;
+   gboolean inSuppressWindow;
 
    if ( !sink->soc.videoDecoder || (!sink->soc.metricActive && !sink->soc.metricStartPending) )
    {
@@ -5602,10 +5604,21 @@ static void sinkSocMetricsSampleLocked( GstWesterosSink *sink, guint evidence )
          return;
       }
       sink->soc.metricActive= TRUE;
+      sink->soc.metricSuppressWindowDisplayed= status.numDisplayed;
    }
    if ( status.ptsType != NEXUS_PtsType_eInterpolatedFromInvalidPTS )
    {
       pts= gst_util_uint64_scale(status.pts, GST_SECOND, 45000);
+   }
+
+   /* The window covers everything seen before the first picture is displayed at the new
+    * position, including what was counted in this sample. */
+   inSuppressWindow= (sink->soc.metricSuppressWindow != WST_METRIC_SUPPRESS_WINDOW_CLOSED);
+   if ( sink->soc.metricSuppressWindow == WST_METRIC_SUPPRESS_WINDOW_OPEN_WAIT_OUTPUT &&
+        status.numDisplayed > sink->soc.metricSuppressWindowDisplayed )
+   {
+      sink->soc.metricSuppressWindow= WST_METRIC_SUPPRESS_WINDOW_CLOSED;
+      GST_INFO_OBJECT(sink, "Metrics suppress window closed, displayed %u", (unsigned)status.numDisplayed);
    }
 
    /* stats.rendered = numDisplayed */
@@ -5613,12 +5626,17 @@ static void sinkSocMetricsSampleLocked( GstWesterosSink *sink, guint evidence )
    sink->soc.metricRendered += rendered;
 
    /* [1] Video frame drop = numDecodeDrops + numDecodeInputErrors + numDisplayDrops.
-    * Reported without any state condition, as NRD 10 onError(302). */
+    * Frames discarded to reach a new position (inside the window) are not drops. */
    drops= sinkSocTakeMetricCounter(&sink->soc.metricDecodeDrops, status.numDecodeDrops);
    drops += sinkSocTakeMetricCounter(&sink->soc.metricInputErrors, status.numDecodeInputErrors);
    if ( sink->soc.metricNormalPresentation )
    {
       drops += sinkSocTakeMetricCounter(&sink->soc.metricDisplayDrops, status.numDisplayDrops);
+   }
+   if ( drops && inSuppressWindow )
+   {
+      GST_INFO_OBJECT(sink, "%" G_GUINT64_FORMAT " drops ignored inside the position-establishment window", drops);
+      drops= 0;
    }
    if ( drops )
    {
@@ -5642,6 +5660,11 @@ static void sinkSocMetricsSampleLocked( GstWesterosSink *sink, guint evidence )
 
    /* [5] Video frame repeat = numPicturesRepeated.*/
    repeats= sinkSocTakeMetricCounter(&sink->soc.metricRepeats, status.numPicturesRepeated);
+   if ( inSuppressWindow )
+   {
+      /* a held frame while the position is being established is not a repeat */
+      repeats= 0;
+   }
    if ( sink->soc.metricRepeat.active && rendered )
    {
       sinkSocResolveMetricEpisode(GST_ELEMENT(sink),
@@ -5657,7 +5680,7 @@ static void sinkSocMetricsSampleLocked( GstWesterosSink *sink, guint evidence )
    fifoEmpty= sinkSocTakeMetricCounter(&sink->soc.metricFifoEmpty, status.fifoEmptyEvents);
    /* The callback is evidence only while the FIFO is still empty. One that arrives after
     * polling reported both the empty and the recovery must not start another episode. */
-   if ( sink->soc.metricUnderflowEnabled &&
+   if ( sink->soc.metricUnderflowEnabled && !inSuppressWindow &&
         (((evidence & WST_METRIC_SAMPLE_UNDERFLOW_CALLBACK) &&
           status.fifoEmptyEvents > status.fifoNoLongerEmptyEvents) || fifoEmpty) &&
         !sink->soc.metricEos && status.numDisplayed > 0 )
@@ -5742,11 +5765,15 @@ static void sinkSocMetricsAfterStart( GstWesterosSink *sink )
    sink->soc.metricEos= FALSE;
    sink->soc.metricActive= FALSE;
    sink->soc.metricStartPending= FALSE;
+   /* the window closes at the first picture displayed after this point */
+   sink->soc.metricSuppressWindow= WST_METRIC_SUPPRESS_WINDOW_OPEN_WAIT_OUTPUT;
+   sink->soc.metricSuppressWindowDisplayed= 0;
    if ( sink->soc.videoDecoder )
    {
       if ( NEXUS_SimpleVideoDecoder_GetStatus(sink->soc.videoDecoder, &status) == NEXUS_SUCCESS )
       {
          sink->soc.metricActive= status.started;
+         sink->soc.metricSuppressWindowDisplayed= status.numDisplayed;
       }
       else
       {
@@ -5764,5 +5791,32 @@ static void sinkSocMetricsBeforeStop( GstWesterosSink *sink )
    g_mutex_lock(&sink->soc.metricMutex);
    sink->soc.metricActive= FALSE;
    sink->soc.metricStartPending= FALSE;
+   /* a seek, flush or Stop: the new position is established after the next Start */
+   sink->soc.metricSuppressWindow= WST_METRIC_SUPPRESS_WINDOW_OPEN_WAIT_RESTART;
+   g_mutex_unlock(&sink->soc.metricMutex);
+}
+
+/* A change of the client play speed is a rate-change request: open the window now. The
+ * decoder is not restarted, so it waits for output at once and closes at the next displayed picture. */
+static void sinkSocMetricsClientSpeed( GstWesterosSink *sink, gfloat speed )
+{
+   NEXUS_VideoDecoderStatus status;
+
+   g_mutex_lock(&sink->soc.metricMutex);
+   if ( speed != sink->soc.metricClientSpeed )
+   {
+      sink->soc.metricClientSpeed= speed;
+      if ( sink->soc.metricActive && sink->soc.videoDecoder )
+      {
+         sinkSocMetricsSampleLocked(sink, WST_METRIC_SAMPLE_COUNTERS_ONLY);
+         sinkSocMetricsResolveLocked(sink);
+         if ( NEXUS_SimpleVideoDecoder_GetStatus(sink->soc.videoDecoder, &status) == NEXUS_SUCCESS )
+         {
+            sink->soc.metricSuppressWindowDisplayed= status.numDisplayed;
+            sink->soc.metricSuppressWindow= WST_METRIC_SUPPRESS_WINDOW_OPEN_WAIT_OUTPUT;
+            GST_INFO_OBJECT(sink, "Metrics suppress window opened by a play speed change to %f", speed);
+         }
+      }
+   }
    g_mutex_unlock(&sink->soc.metricMutex);
 }
