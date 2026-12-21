@@ -74,6 +74,7 @@ struct _GstWesterosSinkSoc
    gboolean usePip;
    gboolean useLowDelay;
    gboolean frameStepOnPreroll;
+   gboolean presentationEnabled;
    gboolean enableTextureSignal;
    gboolean enableDecodeErrorSignal;
    gboolean disableSourceFollow;

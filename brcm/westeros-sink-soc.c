@@ -116,7 +116,8 @@ enum
   PROP_FRAME_STEP_ON_PREROLL,
   PROP_ENABLE_TEXTURE,
   PROP_QUEUED_FRAMES,
-  PROP_REPORT_DECODE_ERRORS
+  PROP_REPORT_DECODE_ERRORS,
+  PROP_PRESENTATION_ENABLED
   #if (NEXUS_NUM_VIDEO_WINDOWS > 1)
   ,
   PROP_PIP
@@ -289,6 +290,11 @@ void gst_westeros_sink_soc_class_init(GstWesterosSinkClass *klass)
      g_param_spec_boolean ("frame-step-on-preroll",
                            "frame step on preroll",
                            "allow frame stepping on preroll into pause", FALSE, G_PARAM_READWRITE));
+
+   g_object_class_install_property (gobject_class, PROP_PRESENTATION_ENABLED,
+     g_param_spec_boolean ("presentation-enabled",
+                           "presentation enabled",
+                           "TRUE: video is presented as normal. FALSE: decode pictures (e.g. to get stream info) but hold them back from presentation", TRUE, G_PARAM_READWRITE));
 
    g_object_class_install_property (gobject_class, PROP_ENABLE_TEXTURE,
      g_param_spec_boolean ("enable-texture",
@@ -885,6 +891,7 @@ gboolean gst_westeros_sink_soc_init( GstWesterosSink *sink )
    sink->soc.useImmediateOutput= FALSE;
    sink->soc.useLowDelay= FALSE;
    sink->soc.frameStepOnPreroll= FALSE;
+   sink->soc.presentationEnabled= TRUE;
    sink->soc.enableTextureSignal= FALSE;
    sink->soc.enableDecodeErrorSignal= FALSE;
    sink->soc.latencyTarget= DEFAULT_LATENCY_TARGET;
@@ -1271,6 +1278,18 @@ void gst_westeros_sink_soc_set_property(GObject *object, guint prop_id, const GV
             sink->soc.frameStepOnPreroll= g_value_get_boolean(value);
             break;
          }
+      case PROP_PRESENTATION_ENABLED:
+         {
+            sink->soc.presentationEnabled= g_value_get_boolean(value);
+            if ( sink->soc.videoDecoder )
+            {
+               NEXUS_VideoDecoderSettings settings;
+               NEXUS_SimpleVideoDecoder_GetSettings(sink->soc.videoDecoder, &settings);
+               settings.presentationEnabled= sink->soc.presentationEnabled;
+               NEXUS_SimpleVideoDecoder_SetSettings(sink->soc.videoDecoder, &settings);
+            }
+            break;
+         }
       case PROP_ENABLE_TEXTURE:
          {
             sink->soc.enableTextureSignal= g_value_get_boolean(value);
@@ -1380,6 +1399,9 @@ void gst_westeros_sink_soc_get_property(GObject *object, guint prop_id, GValue *
          break;
       case PROP_FRAME_STEP_ON_PREROLL:
          g_value_set_boolean(value, sink->soc.frameStepOnPreroll);
+         break;
+      case PROP_PRESENTATION_ENABLED:
+         g_value_set_boolean(value, sink->soc.presentationEnabled);
          break;
       case PROP_ENABLE_TEXTURE:
          g_value_set_boolean(value, sink->soc.enableTextureSignal);
@@ -4969,6 +4991,7 @@ static void updateVideoDecoderSettings( GstWesterosSink *sink )
    // to omit all out of order frames (ie. all B-Frames)
    settings.channelChangeMode= NEXUS_VideoDecoder_ChannelChangeMode_eMute;  // mute until TSM to prevent display in paused/framestep case, NF VPEEK
    settings.ptsOffset= sink->soc.ptsOffset;
+   settings.presentationEnabled= sink->soc.presentationEnabled;
    settings.fifoEmpty.callback= sink->soc.useImmediateOutput ? NULL : underflowCallback;
    settings.fifoEmpty.context= sink;
    settings.firstPts.callback= firstPtsCallback;
