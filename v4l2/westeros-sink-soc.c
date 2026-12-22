@@ -1076,6 +1076,7 @@ gboolean gst_westeros_sink_soc_init( GstWesterosSink *sink )
    sink->soc.videoWidth= sink->windowWidth;
    sink->soc.videoHeight= sink->windowHeight;
    sink->soc.lastBuffer= 0;
+   sink->soc.lastBufferPts= GST_CLOCK_TIME_NONE;
    sink->soc.prerollBuffer= 0;
    sink->soc.frameStepOnPreroll= FALSE;
    #ifdef ENABLE_LOW_MEMORY_MODE
@@ -2232,8 +2233,11 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
    }
    if ( sink->soc.lastBuffer && (sink->soc.lastBuffer == buffer) )
    {
-      GST_DEBUG("skip double render of buffer %p", buffer);
-      return;
+      if ( sink->soc.lastBufferPts == GST_BUFFER_DTS_OR_PTS(buffer) )
+      {
+         GST_WARNING_OBJECT(sink, "skip double render of buffer %" GST_PTR_FORMAT, buffer);
+         return;
+      }
    }
    if ( (sink->soc.v4l2Fd >= 0) && !sink->flushStarted )
    {
@@ -2332,6 +2336,7 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
          wstLowLatencyModePushFrame(sink, buffer);
          ++sink->soc.frameInCount;
          sink->soc.lastBuffer= buffer;
+         sink->soc.lastBufferPts= GST_BUFFER_DTS_OR_PTS(buffer);
          LOCK(sink);
          if ( !sink->videoStarted && (!sink->rm || sink->resAssignedId >= 0) )
          {
@@ -2529,6 +2534,7 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
       if ( sink->soc.lastBuffer != buffer )
       {
          sink->soc.lastBuffer= buffer;
+         sink->soc.lastBufferPts= GST_BUFFER_DTS_OR_PTS(buffer);
       }
 
       LOCK(sink);
@@ -2601,6 +2607,7 @@ void gst_westeros_sink_soc_flush( GstWesterosSink *sink )
    sink->soc.decoderEOS= 0;
    sink->soc.videoDecodeStartTime= 0;
    sink->soc.lastBuffer= 0;
+   sink->soc.lastBufferPts= GST_CLOCK_TIME_NONE;
    sink->soc.prerollBuffer= 0;
    sink->soc.startedOutOfSegment= FALSE;
    wstFlushPixelAspectRatio( sink, false );

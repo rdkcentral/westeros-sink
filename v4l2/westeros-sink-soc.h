@@ -376,6 +376,7 @@ struct _GstWesterosSinkSoc
 
    GstBuffer *prerollBuffer;
    GstBuffer *lastBuffer;
+   GstClockTime lastBufferPts;
    gboolean frameStepOnPreroll;
    gboolean forceAspectRatio;
 
