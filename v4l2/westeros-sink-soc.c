@@ -5701,7 +5701,10 @@ static void wstProcessMessagesVideoClientConnection( WstVideoClientConnection *c
 
                               /* Position calculation for valid (non-stale) frameTime only */
                               gint64 firstNano= ((sink->firstPTS/90LL)*GST_MSECOND)+((sink->firstPTS%90LL)*GST_MSECOND/90LL);
-                              sink->position= sink->positionSegmentStart + currentNano - firstNano;
+                              guint64 segmentTime = GST_CLOCK_TIME_IS_VALID(sink->segment.time)? sink->segment.time : 0;
+                              guint64 segmentStart = GST_CLOCK_TIME_IS_VALID(sink->segment.start)? sink->segment.start : 0;
+                              guint64 positionInSegment = (currentNano > segmentStart) ? (currentNano - segmentStart) : 0;
+                              sink->position = segmentTime + positionInSegment;
                               sink->currentPTS = nanoTimeToPTS(currentNano);
 
                               GST_DEBUG("receive frameTime: %lld position %lld PTS %lld", currentNano, sink->position, sink->currentPTS);
@@ -7577,7 +7580,7 @@ capture_start:
                                                      FALSE, /* live */
                                                      (sink->position-sink->positionSegmentStart), /* running time */
                                                      (sink->position-sink->positionSegmentStart), /* stream time */
-                                                     sink->position, /* timestamp */
+                                                     gst_util_uint64_scale(sink->currentPTS, GST_SECOND, 90000), /* timestamp */
                                                      16000000UL /* duration */ );
                if ( msg )
                {

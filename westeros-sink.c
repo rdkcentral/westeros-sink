@@ -2169,11 +2169,11 @@ static gboolean gst_westeros_sink_event(GstPad *pad, GstEvent *event)
             sink->needSegment= FALSE;
             gst_event_copy_segment( event, &sink->segment );
             
-            GST_LOG_OBJECT(sink, 
-                           "segment: start %" GST_TIME_FORMAT ", position %" GST_TIME_FORMAT,
-                            GST_TIME_ARGS(segmentStart), GST_TIME_ARGS(segmentPosition));
+            GST_INFO_OBJECT(sink,
+                           "segment: start %" GST_TIME_FORMAT ", position %" GST_TIME_FORMAT ", time %" GST_TIME_FORMAT,
+                            GST_TIME_ARGS(segmentStart), GST_TIME_ARGS(segmentPosition), GST_TIME_ARGS(sink->segment.time));
 
-            
+
             LOCK( sink );
             playbackRateChanged= sink->playbackRate != playbackRate;
             sink->currentSegment = dataSegment;
