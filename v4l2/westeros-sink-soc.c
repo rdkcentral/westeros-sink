@@ -2235,7 +2235,7 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
    {
       if ( sink->soc.lastBufferPts == GST_BUFFER_DTS_OR_PTS(buffer) )
       {
-         GST_WARNING_OBJECT(sink, "skip double render of buffer %" GST_PTR_FORMAT, buffer);
+         GST_DEBUG("skip double render of buffer %p", buffer);
          return;
       }
    }
@@ -2534,8 +2534,8 @@ void gst_westeros_sink_soc_render( GstWesterosSink *sink, GstBuffer *buffer )
       if ( sink->soc.lastBuffer != buffer )
       {
          sink->soc.lastBuffer= buffer;
-         sink->soc.lastBufferPts= GST_BUFFER_DTS_OR_PTS(buffer);
       }
+      sink->soc.lastBufferPts= GST_BUFFER_DTS_OR_PTS(buffer);
 
       LOCK(sink);
       if ( !sink->videoStarted && (!sink->rm || sink->resAssignedId >= 0) )
