@@ -2,6 +2,14 @@
 
 All notable changes to westeros-sink are documented in this file.
 
+## [2.1.6] - 2026-12-29
+**Tag:** 2.1.6
+
+### Changed
+- RDKDEV-1783: v4l2: check mmap() against MAP_FAILED in swDisplay 
+- RDKEVD-10900: Ignore Simple Shell status events for other surfaces 
+- RDKEVD-6330: AV1 NTS
+
 ## [2.1.5] - 2026-11-17
 **Tag:** 2.1.5
 
