@@ -94,13 +94,17 @@ GST_DEBUG_CATEGORY_EXTERN (gst_westeros_sink_debug);
 #define INT_FRAME(FORMAT, ...)      frameLog( "FRAME: " FORMAT "\n", __VA_ARGS__)
 #define FRAME(...)                  INT_FRAME(__VA_ARGS__, "")
 
-#define postDecodeError( sink, description ) \
+#define postDecodeErrorAnd Exit( sink, description ) \
                                 { \
                                    GThread *temp= sink->soc.videoOutputThread; \
                                    postErrorMessage( (sink), GST_STREAM_ERROR_DECODE, "video decode error", description); \
                                    sink->soc.videoOutputThread= 0; \
                                    wstSinkSocStopVideo( sink ); \
                                    sink->soc.videoOutputThread= temp; \
+                                }
+#define postDecodeError( sink, description ) \
+                                { \
+                                   postErrorMessage( (sink), GST_STREAM_ERROR_DECODE, "video decode error", description); \
                                 }
 
 enum
@@ -3890,6 +3894,8 @@ static bool wstSetupInputBuffers( GstWesterosSink *sink )
       }
       sink->soc.inBuffers[i].fd= -1;
    }
+   GST_DEBUG("frameInCount value reset");
+   sink->soc.frameInCount= 0;
    UNLOCK(sink);
 
    result= true;
@@ -7077,7 +7083,7 @@ capture_start:
          if ( !sink->soc.quitVideoOutputThread )
          {
             GST_ERROR("wstVideoOutputThread: v4l2Fd %d outBuffers %p", sink->soc.v4l2Fd, sink->soc.outBuffers);
-            postDecodeError( sink, "no dev/no outBuffers" );
+            postDecodeErrorAndExit( sink, "no dev/no outBuffers" );
          }
          goto exit;
       }
@@ -7095,7 +7101,7 @@ capture_start:
          {
             GST_ERROR("wstVideoOutputThread: failed to queue output buffer: rc %d errno %d", rc, errno);
             UNLOCK(sink);
-            postDecodeError( sink, "output enqueue error" );
+            postDecodeErrorAndExit( sink, "output enqueue error" );
             goto exit;
          }
          ++sink->soc.outQueuedCount;
@@ -7108,7 +7114,7 @@ capture_start:
       {
          UNLOCK(sink);
          GST_ERROR("streamon failed for output: fd %d, rc %d errno %d", sink->soc.v4l2Fd, rc, errno );
-         postDecodeError( sink, "STREAMON failure" );
+         postDecodeErrorAndExit( sink, "STREAMON failure" );
          goto exit;
       }
 
@@ -7389,7 +7395,6 @@ capture_start:
                   {
                      sink->soc.decodeError= TRUE;
                      postDecodeError( sink, "no output from decoder" );
-                     goto exit;
                   }
                }
                usleep( 1000 );
