@@ -94,7 +94,7 @@ GST_DEBUG_CATEGORY_EXTERN (gst_westeros_sink_debug);
 #define INT_FRAME(FORMAT, ...)      frameLog( "FRAME: " FORMAT "\n", __VA_ARGS__)
 #define FRAME(...)                  INT_FRAME(__VA_ARGS__, "")
 
-#define postDecodeErrorAnd Exit( sink, description ) \
+#define postDecodeErrorAndExit( sink, description ) \
                                 { \
                                    GThread *temp= sink->soc.videoOutputThread; \
                                    postErrorMessage( (sink), GST_STREAM_ERROR_DECODE, "video decode error", description); \
